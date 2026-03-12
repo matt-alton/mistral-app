@@ -451,17 +451,14 @@ async fn show_settings(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 async fn download_file(_app: AppHandle, url: String) -> Result<(), String> {
-    // Get the downloads directory
-    let downloads_dir = dirs::download_dir()
-        .ok_or("Could not find downloads directory".to_string())?;
+    // Show file save dialog
+    let save_path = tauri::api::dialog::FileDialogBuilder::new()
+        .set_title("Save File")
+        .add_filter("All Files", &["*"])
+        .save_file()
+        .ok_or("No file selected")?;
 
-    // Extract filename from URL
-    let filename = url.split('/').last()
-        .ok_or("Could not extract filename from URL".to_string())?;
-
-    let path = downloads_dir.join(filename);
-
-    // Use reqwest to download the file
+    // Download the file
     let client = reqwest::Client::new();
     let response = client.get(&url)
         .send()
@@ -471,7 +468,8 @@ async fn download_file(_app: AppHandle, url: String) -> Result<(), String> {
         .await
         .map_err(|e: reqwest::Error| e.to_string())?;
 
-    std::fs::write(path, bytes)
+    // Save to selected path
+    std::fs::write(save_path, bytes)
         .map_err(|e: std::io::Error| e.to_string())?;
 
     Ok(())
@@ -804,22 +802,39 @@ pub fn run() {
                 // Inject download interceptor
                 let download_js = r#"
                     (function() {
-                        // Intercept click events on download links
+                        console.log('[Le Chat] Download interceptor installed');
+
                         document.addEventListener('click', function(e) {
                             const target = e.target.closest('a[href][download], a[href$=\.pdf], a[href$=\.docx], a[href$=\.xlsx], a[href$=\.zip], a[href$=\.txt]');
                             if (target && target.href) {
                                 e.preventDefault();
                                 const url = target.href;
                                 console.log('[Le Chat] Intercepted download:', url);
+
+                                // Show loading state
+                                const originalText = target.textContent;
+                                target.textContent = 'Preparing download...';
+
+                                // Call Tauri command
                                 if (window.__TAURI__) {
                                     window.__TAURI__.core.invoke('download_file', { url })
-                                        .then(() => console.log('[Le Chat] Download started'))
-                                        .catch(err => console.error('[Le Chat] Download failed:', err));
+                                        .then(() => {
+                                            console.log('[Le Chat] Download completed');
+                                            target.textContent = 'Download complete!';
+                                            setTimeout(() => {
+                                                target.textContent = originalText;
+                                            }, 2000);
+                                        })
+                                        .catch(err => {
+                                            console.error('[Le Chat] Download failed:', err);
+                                            target.textContent = 'Download failed';
+                                            setTimeout(() => {
+                                                target.textContent = originalText;
+                                            }, 2000);
+                                        });
                                 }
                             }
                         }, true);
-                        
-                        console.log('[Le Chat] Download interceptor installed');
                     })();
                 "#;
                 let _ = main_window.eval(download_js);
