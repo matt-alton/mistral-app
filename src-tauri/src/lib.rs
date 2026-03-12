@@ -3,7 +3,7 @@ use tauri::TitleBarStyle;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Listener, Manager, RunEvent,
+    AppHandle, Emitter, Listener, Manager,
 };
 // TODO: Migrate from `cocoa`/`objc` to `objc2`/`icrate` crates when Tauri ecosystem supports it.
 // The `cocoa` crate marks these APIs as deprecated in favor of the objc2 ecosystem.
@@ -32,7 +32,10 @@ impl Default for AppSettings {
     }
 }
 
+
+
 // JavaScript to inject custom styles that hide UI elements overlapping with title bar
+#[allow(dead_code)]
 fn get_hide_titlebar_overlap_js() -> String {
     r#"
     (function() {
@@ -444,6 +447,36 @@ async fn show_settings(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+
+
+#[tauri::command]
+async fn download_file(_app: AppHandle, url: String) -> Result<(), String> {
+    // Get the downloads directory
+    let downloads_dir = dirs::download_dir()
+        .ok_or("Could not find downloads directory".to_string())?;
+
+    // Extract filename from URL
+    let filename = url.split('/').last()
+        .ok_or("Could not extract filename from URL".to_string())?;
+
+    let path = downloads_dir.join(filename);
+
+    // Use reqwest to download the file
+    let client = reqwest::Client::new();
+    let response = client.get(&url)
+        .send()
+        .await
+        .map_err(|e: reqwest::Error| e.to_string())?;
+    let bytes = response.bytes()
+        .await
+        .map_err(|e: reqwest::Error| e.to_string())?;
+
+    std::fs::write(path, bytes)
+        .map_err(|e: std::io::Error| e.to_string())?;
+
+    Ok(())
+}
+
 fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let show_item = MenuItem::with_id(app, "show", "Show Le Chat", true, None::<&str>)?;
     let launcher_item = MenuItem::with_id(app, "launcher", "Quick Ask...", true, None::<&str>)?;
@@ -569,8 +602,11 @@ pub fn run() {
             get_settings,
             save_settings,
             show_settings,
+            download_file,
         ])
         .setup(|app| {
+
+
             // Setup system tray
             if let Err(e) = setup_tray(app.handle()) {
                 eprintln!("Failed to setup tray: {}", e);
@@ -764,17 +800,40 @@ pub fn run() {
                     })();
                 "#;
                 let _ = main_window.eval(connectivity_js);
+                
+                // Inject download interceptor
+                let download_js = r#"
+                    (function() {
+                        // Intercept click events on download links
+                        document.addEventListener('click', function(e) {
+                            const target = e.target.closest('a[href][download], a[href$=\.pdf], a[href$=\.docx], a[href$=\.xlsx], a[href$=\.zip], a[href$=\.txt]');
+                            if (target && target.href) {
+                                e.preventDefault();
+                                const url = target.href;
+                                console.log('[Le Chat] Intercepted download:', url);
+                                if (window.__TAURI__) {
+                                    window.__TAURI__.core.invoke('download_file', { url })
+                                        .then(() => console.log('[Le Chat] Download started'))
+                                        .catch(err => console.error('[Le Chat] Download failed:', err));
+                                }
+                            }
+                        }, true);
+                        
+                        console.log('[Le Chat] Download interceptor installed');
+                    })();
+                "#;
+                let _ = main_window.eval(download_js);
             }
 
             // Platform-specific window configuration and style injection
-            if let Some(main_window) = app.get_webview_window("main") {
+            if let Some(_main_window) = app.get_webview_window("main") {
                 #[cfg(target_os = "macos")]
                 {
                     // macOS: Use overlay title bar style with hidden title
-                    let _ = main_window.set_title_bar_style(TitleBarStyle::Overlay);
+                    // let _ = main_window.set_title_bar_style(TitleBarStyle::Overlay);
                     // Inject CSS to hide UI elements overlapping with traffic lights
-                    let js = get_hide_titlebar_overlap_js();
-                    let _ = main_window.eval(&js);
+                    // let js = get_hide_titlebar_overlap_js();
+                    // let _ = main_window.eval(&js);
                 }
 
 
@@ -894,13 +953,13 @@ mod tests {
     }
 
     #[test]
-    fn test_hide_titlebar_overlap_js_is_valid() {
-        let js = get_hide_titlebar_overlap_js();
-        assert!(!js.is_empty());
-        assert!(js.contains("le-chat-custom-styles"));
-        assert!(js.contains("data-sidebar"));
-        assert!(js.contains("MutationObserver"));
-    }
+  fn test_hide_titlebar_overlap_js_is_valid() {
+      let js = get_hide_titlebar_overlap_js();
+      assert!(!js.is_empty());
+      assert!(js.contains("le-chat-custom-styles"));
+      assert!(js.contains("data-sidebar"));
+      assert!(js.contains("MutationObserver"));
+  }
 
     #[test]
     fn test_chat_url_constant() {

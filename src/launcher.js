@@ -30,6 +30,9 @@ class LauncherApp {
     // Initialize event listeners
     this.initEventListeners();
     this.initTauriListeners();
+    
+    // Initialize tabs
+    this.renderTabs();
   }
   
   initModifierKeys() {
@@ -62,6 +65,8 @@ class LauncherApp {
     if (this.newChatToggle) {
       this.newChatToggle.addEventListener('click', () => this.toggleNewChat());
     }
+    
+
     
     // Window focus
     window.addEventListener('focus', () => this.handleWindowFocus());
@@ -190,6 +195,8 @@ class LauncherApp {
         return;
       }
       
+
+      
       // Enter to submit
       if (e.key === 'Enter' && !e.shiftKey && this.input) {
         e.preventDefault();
@@ -223,6 +230,8 @@ class LauncherApp {
       clearTimeout(this.focusTimeout);
     }
   }
+  
+
   
   toggleNewChat() {
     this.newChatMode = !this.newChatMode;
@@ -288,6 +297,8 @@ class LauncherApp {
       });
       
       await Promise.race([submitPromise, timeoutPromise]);
+      
+
       
     } catch (error) {
       console.error('Failed to submit message:', error);
